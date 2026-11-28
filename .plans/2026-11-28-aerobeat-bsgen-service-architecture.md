@@ -698,6 +698,37 @@ If it later becomes a complaint, the fix is a content-side thinning pass, not a 
    complaint has no path today. The schema needs a tombstone field even if the workflow is manual
    at first.
 
+## Implementation status (2026-11-28)
+
+Pre-AWS build is done. Two public repos:
+
+**`aerobeat-bsgen-service`** - the service. 46 tests, no network or GPU required.
+
+- `src/domain/` - cache identity, admission, errors. No dependencies, no I/O.
+- `src/seams/` - BlobStore, CatalogStore, QueueStore, ComputeRunner, Provider.
+- `src/local/` - filesystem/JSON implementations; the contract the AWS adapter must meet.
+- `src/pipeline/` - resolve, lookup, enqueue, claim, generate, gate, store.
+- `src/api/` - framework-free handler shared by the Lambda adapter and a local server.
+
+**`aerobeat-e2e-testing`** - 12 e2e cases + 23 contract cases. Real BeatSaver
+archives through real AeroBeat intake; service HTTP surface against the real pipeline
+with compute stubbed at the seam.
+
+**Stage 1 passed.** Five real maps, full ladder, real GPU, real intake gate:
+5aa2 24.9s, 25f 114.6s, 2b7f 104.0s, 4e0 15.5s, 1e1 41.2s. 5/5 playable.
+
+**Bugs found by running it, not by testing it:** three, all in code that passed its
+unit tests. `ServiceError` threw while being constructed, destroying the real error.
+bsgen's `wrote <folder>` output was parsed as the last stdout line. And `wrote` names a
+directory while the artifact is a sibling `.zip`. This is why stage 1 ran against real
+hardware before AWS got involved.
+
+**Docs:** `aerobeat-docs/docs/architecture/generated-chart-service-api.md` holds the
+client contract - routes, error taxonomy, tier rules.
+
+**Not done, deliberately:** AWS provisioning, `aerobeat-vendor-aws`, multi-version
+retention, playlist and batch endpoints. All need Derrick.
+
 ## Supporting repos this work implies
 
 Beyond the two service repos, three pieces of supporting work follow directly:
