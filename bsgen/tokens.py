@@ -10,7 +10,7 @@ EVENT_DTYPE = np.dtype([
     ("cell", "i1"), ("dir", "i1"), ("note", "i4"),
     ("shape", "i2"), ("dur", "i4"),
 ])
-SWING, NOTE, ARC, BOMB, WALL = 0, 1, 2, 3, 4
+SWING, NOTE, ARC, BOMB, WALL, CHAIN = 0, 1, 2, 3, 4, 5
 NO_HAND = 2
 
 WALL_X, WALL_Y, WALL_W, WALL_H = range(-2, 6), range(3), range(1, 5), range(1, 6)
@@ -23,7 +23,13 @@ MAX_MAPPERS = 128
 NJS_RANGE = (6, 30)
 RATING_STEP, N_RATINGS = 0.5, 33
 COND_FIELDS = ("stars", "style", "mapper", "njs", "nps", "objects", "pass", "acc", "tech")
+WNPS_STEP, N_WNPS = 0.5, 49
 OBJ_WALLS, OBJ_BOMBS, OBJ_ARCS = 1, 2, 4
+OBJ_CHAINS = 8
+CHAIN_BEATS, CHAIN_SLICES, CHAIN_SQUISH = 0.0625, 5, 1.0
+DIR_STEP = {0: (0, 1), 1: (0, -1), 2: (-1, 0), 3: (1, 0), 4: (-1, 1), 5: (1, 1), 6: (-1, -1), 7: (1, -1)}
+AMOUNT_FIELDS = ("walls", "bombs", "arcs", "chains")
+AMOUNTS = ("none", "rare", "normal", "lots")
 
 
 def wall_shape(x, y, w, h):
@@ -64,6 +70,14 @@ class Vocab:
             self.cond0[f] = k
             k += sizes[f] + 1
         self.cond_size = sizes
+        self.controls_end = k
+        self.wnps0 = k
+        self.plan_end = k + N_WNPS + 1
+        self.chain0 = self.plan_end
+        self.amount0, k = {}, self.chain0 + 2
+        for f in AMOUNT_FIELDS:
+            self.amount0[f] = k
+            k += len(AMOUNTS) + 1
         self.size = k
 
     def star(self, stars):
@@ -87,15 +101,33 @@ class Vocab:
             j = int(value)
         return self.cond0[field] + j
 
+    def wnps(self, value):
+        if value is None:
+            return self.wnps0 + N_WNPS
+        return self.wnps0 + int(np.clip(round(value / WNPS_STEP), 0, N_WNPS - 1))
+
+    def amount(self, field, value):
+        return self.amount0[field] + (len(AMOUNTS) if value is None else int(value))
+
     def prefix(self, cond):
         if not isinstance(cond, dict):
             return [self.BOS, self.star(cond)]
-        return [self.BOS] + [self.cond(f, cond.get(f)) for f in COND_FIELDS]
+        out = [self.BOS] + [self.cond(f, cond.get(f)) for f in COND_FIELDS]
+        if "wnps" in cond:
+            out.append(self.wnps(cond["wnps"]))
+        if "amounts" in cond:
+            out += [self.amount(f, (cond["amounts"] or {}).get(f)) for f in AMOUNT_FIELDS]
+        return out
 
     def none_like(self, cond, keep=("objects",)):
         if not isinstance(cond, dict):
             return None
-        return {f: cond.get(f) if f in keep else None for f in COND_FIELDS}
+        out = {f: cond.get(f) if f in keep else None for f in COND_FIELDS}
+        if "wnps" in cond:
+            out["wnps"] = None
+        if "amounts" in cond:
+            out["amounts"] = cond["amounts"]
+        return out
 
     def swing(self, hand, forehand, air):
         return self.swing0 + hand * 4 + forehand * 2 + air
@@ -105,6 +137,9 @@ class Vocab:
 
     def arc(self, hand):
         return self.arc0 + hand
+
+    def chain(self, hand):
+        return self.chain0 + hand
 
     def bomb(self, cell):
         return self.bomb0 + cell
@@ -221,6 +256,8 @@ def encode(ev, t0, cond, beats=CONTEXT + WINDOW):
             out.append(VOCAB.arc(int(e["hand"])))
         elif k == BOMB:
             out.append(VOCAB.bomb(int(e["cell"])))
+        elif k == CHAIN:
+            out.append(VOCAB.chain(int(e["hand"])))
         else:
             out += [VOCAB.wall(int(e["shape"])), VOCAB.dur(int(e["dur"]))]
     out.append(VOCAB.EOS)
@@ -252,7 +289,26 @@ def decode(tokens, t0):
             ev.append((tick, BOMB, NO_HAND, False, False, k - VOCAB.bomb0, -1, -1, -1, 0))
         elif VOCAB.wall0 <= k < VOCAB.dur0:
             wall = k - VOCAB.wall0
+        elif VOCAB.chain0 <= k < VOCAB.chain0 + 2:
+            ev.append((tick, CHAIN, k - VOCAB.chain0, False, False, -1, -1, -1, -1, 0))
     return np.array(ev, EVENT_DTYPE)
+
+
+def add_chains(ev, chains, grid_offset):
+    if chains is None or not len(chains):
+        return ev, 0
+    notes = ev[ev["kind"] == NOTE]
+    have = {(int(t), int(h), int(c)) for t, h, c in zip(notes["tick"], notes["hand"], notes["cell"])}
+    ticks = np.round((np.asarray(chains["beat"]) - grid_offset) * TICKS).astype(np.int64)
+    new = set()
+    for t, h, x, y in zip(ticks, chains["color"], chains["line"], chains["layer"]):
+        if (int(t), int(h), int(y) * 4 + int(x)) in have:
+            new.add((int(t), int(h)))
+    if not new:
+        return ev, 0
+    at = [int(np.flatnonzero((ev["tick"] == t) & (ev["hand"] == h))[-1]) + 1 for t, h in sorted(new)]
+    add = np.array([(t, CHAIN, h, False, False, -1, -1, -1, -1, 0) for t, h in sorted(new)], EVENT_DTYPE)
+    return np.insert(ev, at, add), len(new)
 
 
 def to_notes(ev, grid_offset):
@@ -262,6 +318,115 @@ def to_notes(ev, grid_offset):
     out["line"], out["layer"] = n["cell"] % 4, n["cell"] // 4
     out["color"], out["cut_dir"] = n["hand"], n["dir"]
     return out
+
+
+CHAIN_FRACTIONS = np.array([0, 1 / 32, 1 / 24, 1 / 16, 1 / 12, 1 / 8, 1 / 6, 1 / 4])
+CHAIN_BPM_BANDS = (150, 200, 260)
+CHAIN_LENGTH_WEIGHTS = np.array([
+    [0.157, 0.181, 0.169, 0.317, 0.111, 0.057, 0.002, 0.007],
+    [0.177, 0.117, 0.181, 0.230, 0.042, 0.224, 0.010, 0.021],
+    [0.014, 0.098, 0.097, 0.178, 0.339, 0.162, 0.025, 0.087],
+    [0.000, 0.031, 0.000, 0.077, 0.038, 0.843, 0.011, 0.000]])
+CHAIN_LINKS = {"none": {4: 0.07, 5: 0.55, 7: 0.07, 8: 0.07},
+               "one": {2: 0.03, 3: 0.29, 4: 0.34, 5: 0.29, 6: 0.03},
+               "far": {3: 0.14, 4: 0.22, 5: 0.40, 6: 0.12, 7: 0.07, 8: 0.015}}
+CHAIN_SQUISHES = {1.0: 0.80, 0.8: 0.07, 0.9: 0.02, 0.7: 0.02, 0.6: 0.025, 0.5: 0.022, 1.1: 0.011, 1.2: 0.016}
+CHAIN_TAILS = {False: {(1, 0): 0.686, (2, 0): 0.214, (2, 1): 0.035, (2, -1): 0.035},
+               True: {(2, 0): 0.403, (3, -1): 0.278, (3, 1): 0.267, (4, 0): 0.014}}
+CHAIN_KEEP = 0.64
+CHAIN_CLEAR_S = 0.25
+
+
+def _draw(rng, weights):
+    keys = list(weights)
+    p = np.array([weights[k] for k in keys], np.float64)
+    return keys[rng.choice(len(keys), p=p / p.sum())]
+
+
+def _chain_cells(x, y, tx, ty, links):
+    out = set()
+    for u in np.linspace(0, 1, max(links, 2))[1:]:
+        px, py = x + (tx - x) * u, y + (ty - y) * u
+        out |= {(int(np.floor(a + 0.5)), int(np.floor(b + 0.5))) for a in (px - 0.3, px + 0.3) for b in (py - 0.3, py + 0.3)}
+    return out - {(x, y)}
+
+
+def to_chains(ev, grid_offset, seconds=None, bombs=None, walls=None, seed=0):
+    from .beatmap import CHAIN_DTYPE
+    notes = ev[ev["kind"] == NOTE]
+    rng = np.random.default_rng(seed)
+    out, last = [], None
+    nb = notes["tick"] / TICKS + grid_offset
+    for c in np.sort(ev[ev["kind"] == CHAIN], order=["tick", "hand"]):
+        head = notes[(notes["tick"] == c["tick"]) & (notes["hand"] == c["hand"])]
+        if len(head) != 1 or int(head[0]["dir"]) not in DIR_STEP:
+            continue
+        x, y, d = int(head[0]["cell"]) % 4, int(head[0]["cell"]) // 4, int(head[0]["dir"])
+        dx, dy = DIR_STEP[d]
+        tx, ty = x + dx, y + dy
+        if not (0 <= tx <= 3 and 0 <= ty <= 2):
+            tx, ty = x, y
+        beat = c["tick"] / TICKS + grid_offset
+        if seconds is None:
+            out.append((beat, int(c["hand"]), x, y, d, beat + CHAIN_BEATS, tx, ty, CHAIN_SLICES, CHAIN_SQUISH))
+            continue
+        spb = float(seconds(beat + 0.5) - seconds(beat - 0.5))
+        clear = CHAIN_CLEAR_S / max(spb, 1e-3)
+
+        def busy(cx, cy):
+            near = lambda b, a=-1e-6: (b >= beat + a) & (b <= beat + clear)
+            cell = cy * 4 + cx
+            n = near(nb) & (notes["cell"] == cell) & ~((notes["tick"] == c["tick"]) & (notes["hand"] == c["hand"]))
+            if n.any():
+                return True
+            if bombs is not None and len(bombs) and (near(bombs["beat"], -0.1 / max(spb, 1e-3)) & (bombs["line"] == cx) & (bombs["layer"] == cy)).any():
+                return True
+            if walls is not None and len(walls):
+                w = walls[(walls["beat"] <= beat + clear) & (walls["beat"] + walls["duration"] >= beat)
+                          & (walls["line"] <= cx) & (walls["line"] + walls["width"] > cx)
+                          & (walls["layer"] <= cy) & (walls["layer"] + walls["height"] > cy)]
+                if len(w):
+                    return True
+            return False
+
+        if last is not None and (last[0] == c["tick"] or rng.random() < CHAIN_KEEP):
+            length, links, squish = last[1:]
+        else:
+            band = int(np.searchsorted(CHAIN_BPM_BANDS, 60.0 / max(spb, 1e-3), side="right"))
+            w = CHAIN_LENGTH_WEIGHTS[band]
+            length = float(CHAIN_FRACTIONS[rng.choice(len(w), p=w / w.sum())])
+            links, squish = None, _draw(rng, CHAIN_SQUISHES)
+        diag = dx != 0 and dy != 0
+        tails = dict(CHAIN_TAILS[diag])
+        n2 = dx * dx + dy * dy
+        while tails:
+            a, cr = _draw(rng, tails)
+            del tails[(a, cr)]
+            ox, oy = (a * dx + cr * dy) // n2, (a * dy - cr * dx) // n2
+            one = (a, cr) == ((2, 0) if diag else (1, 0))
+            k = links or _draw(rng, CHAIN_LINKS["none" if length == 0 else "one" if one else "far"])
+            ux, uy = x + ox, y + oy
+            if 0 <= ux <= 3 and 0 <= uy <= 2 and not any(busy(*q) for q in _chain_cells(x, y, ux, uy, k)):
+                tx, ty, links = ux, uy, k
+                break
+        if links is None:
+            links = _draw(rng, CHAIN_LINKS["none" if length == 0 else "one"])
+        out.append((beat, int(c["hand"]), x, y, d, beat + length, tx, ty, links, squish))
+        last = (int(c["tick"]), length, links, squish)
+    return np.array(out, CHAIN_DTYPE) if out else np.zeros(0, CHAIN_DTYPE)
+
+
+def arc_end(stack, other, last):
+    if len(stack) < 2:
+        return stack[0]
+    x, y = stack["cell"] % 4, stack["cell"] // 4
+    arrows = [int(d) for d in stack["dir"] if int(d) in DIR_STEP]
+    if arrows:
+        dx, dy = DIR_STEP[arrows[0]]
+        along = x * dx + y * dy
+        return stack[int(np.argmax(along) if last else np.argmin(along))]
+    ox, oy = (other["cell"] % 4).mean(), (other["cell"] // 4).mean()
+    return stack[int(np.argmin((x - ox) ** 2 + (y - oy) ** 2))]
 
 
 def to_objects(ev, grid_offset):
@@ -283,7 +448,7 @@ def to_objects(ev, grid_offset):
         if not len(tail) or not len(before):
             continue
         head = before[before["tick"] == before["tick"].max()]
-        hd, td = head[0], tail[0]
+        hd, td = arc_end(head, tail, last=True), arc_end(tail, head, last=False)
         arcs.append((beat(hd["tick"]), a["hand"], hd["cell"] % 4, hd["cell"] // 4, hd["dir"], 1.0,
                      beat(td["tick"]), td["cell"] % 4, td["cell"] // 4, td["dir"], 1.0, 0))
     return bombs, walls, np.array(arcs, ARC_DTYPE) if arcs else np.zeros(0, ARC_DTYPE)

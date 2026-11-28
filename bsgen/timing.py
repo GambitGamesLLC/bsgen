@@ -58,32 +58,38 @@ def _score(act, period, lo, hi, bins=None):
     prof = np.bincount(k, act[lo:hi], bins) / np.maximum(np.bincount(k, None, bins), 1)
     r = max(1, int(round(bins / period)))
     prof = np.convolve(np.concatenate([prof[-r:], prof, prof[:r]]), np.ones(2 * r + 1) / (2 * r + 1), "valid")
-    off = np.max([np.roll(prof, -int(round(f * bins))) for f in SUBDIVISIONS], 0)
+    shift = np.array([int(round(f * bins)) for f in SUBDIVISIONS])
+    off = prof[(np.arange(len(prof))[None] + shift[:, None]) % len(prof)].max(0)
     val = prof - off
     j = int(np.argmax(val))
     return float(val[j]), (j + 0.5) / bins * period
 
 
-def _refine(act, period, phase, lo, hi):
+PEAK_REACH = 0.05
+
+
+def _peaks(act, beats, period, fps):
+    r = max(1, int(min(period / 4, PEAK_REACH * fps)))
+    pos, height = np.array(beats, np.float64), np.zeros(len(beats))
+    for i, c in enumerate(beats):
+        m = int(round(c))
+        a, b = max(m - r, 0), min(m + r + 1, len(act))
+        seg = act[a:b]
+        if len(seg) < 3:
+            continue
+        j = int(np.argmax(seg))
+        if 0 < j < len(seg) - 1:
+            d = seg[j - 1] - 2 * seg[j] + seg[j + 1]
+            pos[i] = a + j + (0.5 * (seg[j - 1] - seg[j + 1]) / d if d < 0 else 0.0)
+            height[i] = seg[j]
+    return pos, height
+
+
+def _refine(act, period, phase, lo, hi, fps):
     for _ in range(3):
         k = np.arange(np.ceil((lo - phase) / period), np.floor((hi - 1 - phase) / period) + 1)
-        g = phase + k * period
-        r = max(1, int(period / 4))
-        idx, wts = [], []
-        for c in g:
-            a, b = max(int(c) - r, 0), min(int(c) + r + 1, len(act))
-            seg = act[a:b]
-            if len(seg) < 3:
-                idx.append(c), wts.append(0.0)
-                continue
-            j = int(np.argmax(seg))
-            if 0 < j < len(seg) - 1:
-                d = seg[j - 1] - 2 * seg[j] + seg[j + 1]
-                off = 0.5 * (seg[j - 1] - seg[j + 1]) / d if d < 0 else 0.0
-            else:
-                off = 0.0
-            idx.append(a + j + off), wts.append(float(seg[j]))
-        idx, wts = np.array(idx), np.array(wts) ** 2
+        idx, wts = _peaks(act, phase + k * period, period, fps)
+        wts = wts ** 2
         if wts.sum() <= 0 or len(k) < 4:
             break
         A = np.stack([k, np.ones_like(k)], 1) * np.sqrt(wts)[:, None]
@@ -94,8 +100,14 @@ def _refine(act, period, phase, lo, hi):
 
 def fit_grid(act, fps, span=None, seg_sec=40.0, steps=401):
     lo, hi = span or (0, len(act))
-    seg = int(seg_sec * fps)
-    mid = (lo + hi) // 2
+    fits = [_fit_from(act, fps, lo, hi, lo + (hi - lo) * f, int(seg_sec * fps), steps) for f in (0.5, 0.25, 0.75)]
+    score = [_score(act, period, lo, hi)[0] for period, _, _ in fits]
+    period, phase, s = fits[int(np.argmax(score))]
+    return 60 * fps / period, phase / fps, s
+
+
+def _fit_from(act, fps, lo, hi, centre, seg, steps):
+    mid = int(centre)
     slo, shi = max(lo, mid - seg // 2), min(hi, mid + seg // 2)
     min_p, max_p = 60 * fps / BPM_RANGE[1], 60 * fps / BPM_RANGE[0]
     x = act[slo:shi] - act[slo:shi].mean()
@@ -111,14 +123,13 @@ def fit_grid(act, fps, span=None, seg_sec=40.0, steps=401):
             if s > best[0]:
                 best = (s, p0 * (1 + rel), ph)
     s, period, phase = best
-    period, phase = _refine(act, period, phase, slo, shi)
+    period, phase = _refine(act, period, phase, slo, shi, fps)
     a, b = slo, shi
     while a > lo or b < hi:
         w = b - a
         a, b = max(lo, a - w // 2), min(hi, b + w // 2)
-        period, phase = _refine(act, period, phase, a, b)
-    phase = phase % period
-    return 60 * fps / period, phase / fps, s
+        period, phase = _refine(act, period, phase, a, b, fps)
+    return period, phase % period, s
 
 
 OCTAVES = (0.5, 1.0, 2.0)
@@ -154,30 +165,46 @@ def beat_grid(bpm, first_sec, duration):
     return beat_times, (first_sec / spb) % 1.0
 
 
+def forest_raw(trees, x):
+    raw = trees["baseline"].astype(np.float64).copy()
+    x = np.asarray(x)
+    i = np.asarray(trees["roots"], np.int64).copy()
+    leaf, feat, thr = trees["leaf"], trees["feature"], trees["threshold"]
+    go = ~leaf[i].astype(bool)
+    while go.any():
+        j = i[go]
+        v = x[feat[j]]
+        nan = np.isnan(v)
+        left = np.where(nan, trees["missing_left"][j].astype(bool), np.where(nan, False, v <= thr[j]))
+        i[go] = np.where(left, trees["left"][j], trees["right"][j])
+        go = ~leaf[i].astype(bool)
+    np.add.at(raw, np.asarray(trees["cls"], np.int64), trees["value"][i].astype(np.float64))
+    return raw
+
+
+def forests(path):
+    out = {}
+    with np.load(path) as z:
+        for key in z.files:
+            name, _, field = key.rpartition("/")
+            out.setdefault(name, {})[field] = z[key]
+    return out
+
+
 @torch.no_grad()
 def octave_class(trees, x):
-    raw = trees["baseline"].astype(np.float64).copy()
-    for k, i in enumerate(trees["roots"]):
-        while not trees["leaf"][i]:
-            v = x[trees["feature"][i]]
-            left = trees["missing_left"][i] if np.isnan(v) else v <= trees["threshold"][i]
-            i = trees["left"][i] if left else trees["right"][i]
-        raw[trees["cls"][k]] += trees["value"][i]
-    return int(trees["classes"][np.argmax(raw)])
+    return int(trees["classes"][np.argmax(forest_raw(trees, x))])
 
 
-def _shift(act, period, phase, lo, hi):
+def _shift(act, period, phase, lo, hi, fps):
     k = np.arange(np.ceil((lo - phase) / period), np.floor((hi - 1 - phase) / period) + 1)
-    r = max(1, int(period / 4))
-    offs, wts = [], []
-    for c in phase + k * period:
-        a, b = max(int(c) - r, 0), min(int(c) + r + 1, len(act))
-        seg = act[a:b]
-        if len(seg) < 3:
-            continue
-        j = int(np.argmax(seg))
-        offs.append(a + j - c), wts.append(float(seg[j]) ** 2)
-    return phase + float(np.average(offs, weights=wts)) if sum(wts) > 0 else phase
+    beats = phase + k * period
+    pos, height = _peaks(act, beats, period, fps)
+    wts = height ** 2
+    return phase + float(np.average(pos - beats, weights=wts)) if wts.sum() > 0 else phase
+
+
+ZERO_NEAR = 0.010
 
 
 def first_beat(act, fps, bpm, seg_sec=40.0):
@@ -190,18 +217,15 @@ def first_beat(act, fps, bpm, seg_sec=40.0):
     cands = [(fit_first * fps + m * fp) % period for m in range(int(np.ceil(period / fp)) + 1)]
     phase = max(cands, key=lambda ph: _marks(act, period, ph, a, b)[0])
     while True:
-        phase = _shift(act, period, phase, a, b)
+        phase = _shift(act, period, phase, a, b, fps)
         if a <= lo and b >= hi:
             break
         w = b - a
         a, b = max(lo, a - w // 2), min(hi, b + w // 2)
     phase %= period
-    if _marks(act, period, 0.0, lo, hi)[0] >= ZERO_KEEP * _marks(act, period, phase, lo, hi)[0]:
+    if min(phase, period - phase) <= ZERO_NEAR * fps:
         return 0.0
     return phase / fps
-
-
-ZERO_KEEP = 0.6
 
 
 def _activation(logmel, root, dev):
@@ -308,14 +332,34 @@ def _local(act, fps, bpm, first, lo, hi, step):
 def _fit(act, fps, span, trees):
     bpm, first, _ = fit_grid(act, fps, span)
     feats, cands = octave_features(act, fps, bpm, first, span)
-    return cands[octave_class(trees, feats)]
+    i = octave_class(trees, feats)
+    return (*cands[i], *cands[1 if i != 1 else 0])
 
 
-def sections(act, fps, trees):
+FAST_BAND = (200.0, 245.0)
+
+
+def choose_octave(secs, want):
+    out, changed = [], []
+    for start, bpm, first, *alt in secs:
+        if want and len(alt) == 2 and abs(max(bpm, alt[0]) / min(bpm, alt[0]) - 2) < 0.01:
+            fast, half = ((bpm, first), tuple(alt)) if bpm > alt[0] else (tuple(alt), (bpm, first))
+            if FAST_BAND[0] <= fast[0] <= FAST_BAND[1]:
+                pick = fast if want == "fast" else half
+                if pick[0] != bpm:
+                    changed.append((start, bpm, pick[0]))
+                bpm, first = pick
+        out.append((start, bpm, first))
+    return out, changed
+
+
+def sections(act, fps, trees, whole=None):
     spans, reps, score = _window_scores(act, fps)
     path = _path(score)
     cuts = [i for i in range(1, len(path)) if path[i] != path[i - 1]]
     if not cuts:
+        if whole is not None:
+            whole.append(True)
         return [(0.0, *_fit(act, fps, (0, len(act)), trees))]
     zones = [(spans[i][0], spans[i - 1][1]) for i in cuts]
     cores = [(a[1] if a else 0, b[0] if b else len(act)) for a, b in zip([None] + zones, zones + [None])]
@@ -324,7 +368,7 @@ def sections(act, fps, trees):
     step = int(0.25 * fps)
     for (lo, hi), g in zip(zones, grids[1:]):
         lo, hi = max(lo - spans[0][1] // 4, 0), min(hi + spans[0][1] // 4, len(act))
-        gain = np.cumsum(_local(act, fps, *out[-1][1:], lo, hi, step) - _local(act, fps, *g, lo, hi, step))
+        gain = np.cumsum(_local(act, fps, *out[-1][1:3], lo, hi, step) - _local(act, fps, *g[:2], lo, hi, step))
         x = (lo + step * int(np.argmax(gain))) / fps
         if related(out[-1][1], g[0], 0.002):
             continue
@@ -332,8 +376,9 @@ def sections(act, fps, trees):
     return out
 
 
-def tempo_map(secs):
+def tempo_map(secs, warp=None):
     from .beatmap import TempoMap
+    secs = [tuple(x[:3]) for x in secs]
     _, bpm0, beat0 = secs[0]
     offset = beat0 * bpm0 / 60 % 1
     changes = []
@@ -344,17 +389,110 @@ def tempo_map(secs):
         n = np.floor(tm.to_beats(first) - 0.5 - offset) + offset
         gap = first - tm.to_seconds(n)
         changes += [(float(n), 60 / gap), (float(n + 1), bpm)]
-    return TempoMap(bpm0, changes), offset
+    tm = TempoMap(bpm0, changes)
+    return (_warped(tm, offset, warp) if warp else tm), offset
 
 
-def detect_tempo(logmel, fps, root, dev="cuda"):
-    act = _activation(logmel, root, dev)
-    trees = dict(np.load(Path(root) / "octave.npz"))
-    secs = sections(act, fps, trees)
-    if len(secs) == 1:
-        bpm, first, _ = fit_grid(act, fps)
-        feats, cands = octave_features(act, fps, bpm, first)
-        bpm, first = cands[octave_class(trees, feats)]
-        secs = [(0.0, float(bpm), float(first))]
+FOLLOW_SMOOTH = 2.0
+FOLLOW_MIN = 0.010
+FOLLOW_GAIN = 0.08
+FOLLOW_EVERY = 4
+ON_GRID = 0.015
+
+
+def _grid_beats(tm, offset, dur):
+    return np.arange(0, int(float(tm.to_beats(dur)) - offset) + 1) + offset
+
+
+def _curve(act, fps, tm, offset, passes=4, eps=0.5):
+    k = _grid_beats(tm, offset, len(act) / fps)
+    g = tm.to_seconds(k)
+    r = np.zeros(len(g))
+    cuts = [0] + [int(round(b - offset)) for b in tm.beats[2::2]] + [len(k)]
+    for _ in range(passes):
+        step = np.zeros(len(g))
+        for a, z in zip(cuts[:-1], cuts[1:]):
+            if z - a < 4:
+                continue
+            t = g[a:z]
+            b = (t + r[a:z]) * fps
+            pos, height = _peaks(act, b, float(np.median(np.diff(t))) * fps, fps)
+            w = height ** 2
+            if not (w > 0).any():
+                continue
+            near = np.exp(-0.5 * ((t[:, None] - t[None, :]) / FOLLOW_SMOOTH) ** 2)
+            step[a:z] = (near @ (w * (pos - b))) / (near @ w + eps * np.median(w[w > 0]))
+        r += step / fps
+    return g, r
+
+
+def _warped(tm, offset, warp):
+    from .beatmap import TempoMap
+    at, shift = (np.asarray(x, np.float64) for x in warp)
+    k = _grid_beats(tm, offset, at[-1] + 1e-6)
+    g = tm.to_seconds(k)
+    sec = g + np.interp(g, at, shift)
+    i0 = 0 if k[0] > 0.05 else 1
+    if len(k) < i0 + FOLLOW_EVERY + 1:
+        return tm
+    sec[i0] = g[i0]
+    idx = sorted(set(range(i0, len(k), FOLLOW_EVERY)) | {int(round(b - offset)) for b in tm.beats[1:]})
+    idx = [i for i in idx if i0 <= i < len(k)]
+    beats, secs = k[idx], sec[idx]
+    keep = np.concatenate([[True], np.diff(secs) > 0.05])
+    beats, secs = beats[keep], secs[keep]
+    changes = [(float(b), float(60 * db / ds)) for b, db, ds in zip(beats, np.diff(beats), np.diff(secs))]
+    changes.append((float(beats[-1]), float(tm.bpms[np.searchsorted(tm.beats, beats[-1], "right") - 1])))
+    return TempoMap(float(tm.bpms[0]), changes)
+
+
+def sounds_on(acc, strength, tm, offset):
+    q = tm.to_seconds(np.arange(0, float(tm.to_beats(acc[-1])) * 4 + 8) / 4 + offset % 0.25)
+    a = acc[(strength >= np.median(strength)) & (acc > q[1]) & (acc < q[-2])]
+    if not len(a):
+        return 0.0
+    j = np.clip(np.searchsorted(q, a), 1, len(q) - 1)
+    return float(np.mean(np.minimum(np.abs(q[j] - a), np.abs(a - q[j - 1])) <= ON_GRID))
+
+
+def follow(act, logmel, fps, secs):
+    from .rhythm import accents
     tm, offset = tempo_map(secs)
-    return tm, offset, secs
+    at, shift = _curve(act, fps, tm, offset)
+    if len(at) < 2 * FOLLOW_EVERY + 2 or np.abs(shift).max() < FOLLOW_MIN:
+        return None
+    warp = [[round(float(v), 5) for v in at], [round(float(v), 5) for v in shift]]
+    acc, strength = accents(logmel, fps, strength=True)
+    if len(acc) < 40 or sounds_on(acc, strength, _warped(tm, offset, warp), offset) - sounds_on(acc, strength, tm, offset) < FOLLOW_GAIN:
+        return None
+    return warp
+
+
+FIT = 3
+
+
+def detect_tempo(logmel, fps, root, dev="cuda", follow_song=False):
+    import hashlib, json
+    model = Path(root) / "timing.safetensors"
+    key = hashlib.sha1(np.ascontiguousarray(logmel).tobytes()
+                       + f"{fps}|{model.stat().st_size}|{model.stat().st_mtime_ns}|{FIT}".encode()).hexdigest()
+    cache = Path(root) / "tempo_cache" / f"{key}.json"
+    try:
+        kept = json.loads(cache.read_text())
+        secs, warp = [tuple(x) for x in kept["secs"]], kept["warp"]
+    except (OSError, ValueError, KeyError, TypeError):
+        act = _activation(logmel, root, dev)
+        trees = dict(np.load(Path(root) / "octave.npz"))
+        whole = []
+        secs = sections(act, fps, trees, whole)
+        if len(secs) == 1 and not whole:
+            secs = [(0.0, *(float(v) for v in _fit(act, fps, (0, len(act)), trees)))]
+        warp = follow(act, logmel, fps, secs)
+        try:
+            cache.parent.mkdir(exist_ok=True)
+            cache.write_text(json.dumps({"secs": [[float(v) for v in x] for x in secs], "warp": warp}))
+        except OSError:
+            pass
+    if follow_song:
+        return (*tempo_map(secs, warp), secs, warp)
+    return (*tempo_map(secs), secs)

@@ -1,7 +1,11 @@
+import collections
+import hashlib
+import threading
+
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
-from .player import BLUE, DIM, RED, WALL
+from .player import BLUE, BOMB, CHAIN_HEAD, CHAIN_LINK, DIM, RED, WALL, as_objects
 
 FPS = 60
 NOTE_DEPTH = 0.9
@@ -17,6 +21,7 @@ SEEN = (-0.5, 4.0)
 BLADE_POINTS = np.linspace(0, 1, 5, dtype=np.float32)
 WALL_BOTTOM = FIRST_ROW - ROW / 2
 WALL_SIDE = -1.2
+BOMB_RADIUS, BOMB_FRAMES = 0.18, 4
 
 
 def rotations(sixd):
@@ -35,7 +40,9 @@ def tips(motion):
 class Notes:
 
     def __init__(self, objects, njs):
+        objects = as_objects(objects)
         n = objects[objects["kind"] <= BLUE]
+        self.scoring_type = n["scoring_type"]
         self.time = n["time"].astype(np.float64)
         self.color = n["kind"].astype(np.int64)
         self.line, self.layer = n["line"].astype(np.int64), n["layer"].astype(np.int64)
@@ -53,9 +60,56 @@ class Notes:
         self.along = np.stack([np.sin(a), np.cos(a), np.zeros_like(a)], 1).astype(np.float32)
         self.across = np.stack([np.cos(a), -np.sin(a), np.zeros_like(a)], 1).astype(np.float32)
         self.centre = np.stack([LANES[np.clip(self.line, 0, 3)], FIRST_ROW + ROW * self.layer], 1).astype(np.float32)
+        self.centre += np.stack([LANE * n["offset_x"], ROW * n["offset_y"]], 1)
 
     def __len__(self):
         return len(self.time)
+
+
+class Bombs:
+
+    def __init__(self, objects, njs):
+        objects = as_objects(objects)
+        b = objects[objects["kind"] == BOMB]
+        self.time = b["time"].astype(np.float64)
+        self.line, self.layer = b["line"].astype(np.int64), b["layer"].astype(np.int64)
+        self.centre = np.stack([LANES[np.clip(self.line, 0, 3)] + LANE * b["offset_x"],
+                                FIRST_ROW + ROW * (np.clip(self.layer, 0, 2) + b["offset_y"])], 1).astype(np.float64)
+        self.njs = float(njs)
+
+    def __len__(self):
+        return len(self.time)
+
+
+def bomb_hits(bombs, motion, t0, first=1):
+    C, n = motion.shape[:2]
+    out = np.full((C, len(bombs)), -1)
+    f = np.round((bombs.time - t0) * FPS).astype(int)
+    first = max(first, 1)
+    near = np.flatnonzero((f + BOMB_FRAMES > first) & (f - BOMB_FRAMES < n))
+    if not len(near):
+        return out
+    hilt, blade = tips(np.asarray(motion, np.float64))
+    pts = hilt[..., None, :] + blade[..., None, :] * BLADE_POINTS[:, None]
+    for k in near:
+        fr = np.arange(max(f[k] - BOMB_FRAMES, first), min(f[k] + BOMB_FRAMES, n))
+        if not len(fr):
+            continue
+        z = NOTE_DEPTH + bombs.njs * (bombs.time[k] - (t0 + (fr - 0.5) / FPS))
+        c = np.concatenate([np.broadcast_to(bombs.centre[k], (len(fr), 2)), z[:, None]], 1)[None, :, None, None]
+        p0, p1 = pts[:, fr - 1], pts[:, fr]
+        d = p1 - p0
+        u = np.clip(((c - p0) * d).sum(-1) / np.maximum((d * d).sum(-1), 1e-12), 0, 1)
+        hit = (np.linalg.norm(p0 + u[..., None] * d - c, axis=-1) < BOMB_RADIUS).any((2, 3))
+        any_ = hit.any(1)
+        out[any_, k] = fr[hit.argmax(1)][any_]
+    return out
+
+
+def bomb_events(bombs, motion):
+    first = bomb_hits(bombs, np.asarray(motion)[None], 0.0)[0]
+    return [(float(bombs.time[k]), int(bombs.line[k]), int(bombs.layer[k]), -1, 9, 3, float(first[k] / FPS), -1, 0.0,
+             0.0, 0.0, 0.0, np.zeros(3), np.zeros(3), 2) for k in np.flatnonzero(first >= 0)]
 
 
 class Result:
@@ -86,8 +140,30 @@ def velocities(hilt, blade):
     return vel / (np.linalg.norm(vel, axis=-1, keepdims=True) + 1e-10)
 
 
+SIM_CHUNK = 30
+
+
 def simulate(notes, motion, t0, vel=None):
     motion = np.asarray(motion, np.float32)
+    n = motion.shape[1]
+    if n - 1 <= SIM_CHUNK:
+        return _simulate(notes, motion, t0, vel)
+    if vel is None:
+        vel = velocities(*tips(motion))
+    parts = [_simulate(notes, motion[:, a:a + SIM_CHUNK + 1], t0 + a / FPS, vel[:, a:a + SIM_CHUNK + 1])
+             for a in range(0, n - 1, SIM_CHUNK)]
+    ids = np.unique(np.concatenate([p.ids for p in parts])).astype(np.int64)
+    C, K = motion.shape[0], len(ids)
+    good, bad = np.zeros((C, n - 1, 2, K), bool), np.zeros((C, n - 1, 2, K), bool)
+    angle = np.full((C, n - 1, K), np.nan, np.float32)
+    for a, p in zip(range(0, n - 1, SIM_CHUNK), parts):
+        j = np.searchsorted(ids, p.ids)
+        f = slice(a, a + p.good.shape[1])
+        good[:, f][..., j], bad[:, f][..., j], angle[:, f][..., j] = p.good, p.bad, p.angle
+    return Result(ids, good, bad, angle, np.concatenate([p.in_wall for p in parts], 1))
+
+
+def _simulate(notes, motion, t0, vel=None):
     C, n = motion.shape[:2]
     hilt, blade = tips(motion)
     vel = (velocities(hilt, blade) if vel is None else vel)[:, 1:]
@@ -143,6 +219,32 @@ def simulate(notes, motion, t0, vel=None):
     return Result(ids, good, bad, angle, in_wall)
 
 
+WALL_MARGIN = 0.2
+
+
+def wall_closeness(notes, motion, t0):
+    C, F = motion.shape[:2]
+    out = np.zeros((C, F), np.float32)
+    if not len(notes.wall_time):
+        return out
+    times = t0 + np.arange(F) / FPS
+    rel_w0 = notes.wall_time[None] - times[:, None]
+    rel_w1 = notes.wall_end[None] - times[:, None]
+    w = ((rel_w0 < 1.0) & (rel_w1 > -0.5)).any(0)
+    if not w.any():
+        return out
+    near = rel_w0[:, w] * notes.njs + NOTE_DEPTH
+    far = near + (rel_w1[:, w] - rel_w0[:, w]) * notes.njs + NOTE_DEPTH
+    z0, z1 = np.minimum(near, far), np.maximum(near, far)
+    h = motion[..., None, :3]
+    lo, hi = notes.wall_lo[w], notes.wall_hi[w]
+    d = np.maximum(np.maximum(lo - h[..., :2], h[..., :2] - hi), 0)
+    gap = np.linalg.norm(d, axis=-1)
+    level = (h[..., 2] > z0 - 0.1) & (h[..., 2] < z1 + 0.1)
+    close = np.clip(1 - gap / WALL_MARGIN, 0, 1) * level
+    return close.max(-1)
+
+
 def first_touches(result):
     good, bad = result.good.any(2), result.bad.any(2)
     never = good.shape[1]
@@ -158,6 +260,7 @@ class Judge:
 
     def __init__(self, objects, njs):
         self.notes = Notes(objects, njs)
+        self.bombs = Bombs(objects, njs)
         self.done = np.zeros(len(self.notes), bool)
         self.times = self.notes.time
         self.last = self.cut = None
@@ -173,6 +276,7 @@ class Judge:
         skip = max(start - k - 1, 0)
         if traj.shape[1] <= skip + 1:
             self.last = self.cut = None
+            self.short = self.bombs_hit = np.zeros(C)
             return np.zeros(C)
         r = simulate(self.notes, traj, k / FPS)
         r.good, r.bad, r.in_wall = r.good[:, skip:], r.bad[:, skip:], r.in_wall[:, skip:]
@@ -182,8 +286,37 @@ class Judge:
         wrong = (fb <= fg) & (fb < never) & open_
         self.ids, self.last = r.ids, cut | wrong
         in_wall = r.in_wall.sum(1)
-        self.cut, self.clean_run = cut, ~wrong.any(1) & (in_wall == 0)
-        return cut.sum(1) - wrong.sum(1) - in_wall / self.WALL_FRAMES
+        close = wall_closeness(self.notes, traj[:, skip + 1:], (k + skip + 1) / FPS).sum(1)
+        self.bombs_hit = (bomb_hits(self.bombs, traj, k / FPS, skip + 1) >= 0).sum(1) if len(self.bombs) else np.zeros(C)
+        self.cut, self.clean_run = cut, ~wrong.any(1) & (in_wall == 0) & (self.bombs_hit == 0)
+        self.short = self._short(cands, past, r.ids, cut, fg)
+        return cut.sum(1) - wrong.sum(1) - self.bombs_hit - (in_wall + close) / self.WALL_FRAMES
+
+    def _short(self, cands, past, ids, cut, fg):
+        C = len(cands)
+        out = np.zeros(C)
+        if not cut.any():
+            return out
+        full = np.concatenate([np.repeat(np.asarray(past, np.float32)[-RATE_BEFORE:][None], C, 0),
+                               np.asarray(cands, np.float32)], 1)
+        lead = full.shape[1] - cands.shape[1]
+        hilt, blade = tips(full)
+        tip = hilt + blade
+        for c, j in zip(*np.nonzero(cut)):
+            k = ids[j]
+            f = lead + int(fg[c, j])
+            if f < 3:
+                continue
+            h = int(self.notes.color[k])
+            b = blade[c, max(f - RATE_BEFORE, 0):f, h]
+            way = self.notes.along[k]
+            if self.notes.dir[k] == DOT:
+                v = tip[c, f, h, :2] - tip[c, f - 2, h, :2]
+                way = np.array([*v, 0.0], np.float32) / (np.linalg.norm(v) + 1e-9)
+            p0, p1 = b[:, 2], b @ way
+            ang = np.sign(p1) * np.degrees(np.arccos(np.clip(p0 / np.maximum(np.hypot(p0, p1), 1e-8), -1, 1)))
+            out[c] += 1 - np.clip(ang.min() / -100, 0, 1)
+        return out
 
     def clean(self, i, lo, hi):
         if self.cut is None:
@@ -192,6 +325,15 @@ class Judge:
         cut = np.zeros(len(self.done), bool)
         cut[self.ids] = self.cut[i]
         return bool(self.clean_run[i] and cut[due].all())
+
+    def missed(self, i, lo, hi, cut_too=False):
+        due = ~self.done & (self.times >= lo) & (self.times < hi)
+        if cut_too:
+            return np.flatnonzero(due)
+        cut = np.zeros(len(self.done), bool)
+        if self.cut is not None:
+            cut[self.ids] = self.cut[i]
+        return np.flatnonzero(due & ~cut)
 
     def keep(self, i):
         if self.last is not None:
@@ -203,7 +345,37 @@ RATE_BEFORE, RATE_AFTER = 24, 25
 MISS_AFTER = 0.2
 
 
-def replay_hits(notes, motion, chunk=120):
+_HITS = collections.OrderedDict()
+_HITS_KEEP = 4
+_HITS_LOCK = threading.Lock()
+
+
+def _digest(*arrays):
+    h = hashlib.blake2b(digest_size=16)
+    for a in arrays:
+        a = np.ascontiguousarray(a)
+        h.update(str((a.dtype, a.shape)).encode())
+        h.update(a.data)
+    return h.digest()
+
+
+def replay_hits(notes, motion, chunk=SIM_CHUNK):
+    motion = np.asarray(motion)
+    key = (_digest(notes.time, notes.color, notes.dir, notes.centre, notes.along, notes.scoring_type,
+                   np.float64(notes.njs)), _digest(motion[:, 9:]), chunk)
+    with _HITS_LOCK:
+        if key in _HITS:
+            _HITS.move_to_end(key)
+            return _HITS[key]
+    out = _replay_hits(notes, motion, chunk)
+    with _HITS_LOCK:
+        _HITS[key] = out
+        while len(_HITS) > _HITS_KEEP:
+            _HITS.popitem(last=False)
+    return out
+
+
+def _replay_hits(notes, motion, chunk):
     m = np.concatenate([motion[:1], motion])[None].astype(np.float32)
     hilt, blade = tips(m)
     vel = velocities(hilt, blade)
@@ -233,8 +405,18 @@ def note_heights(height):
     return np.array([0.85, 1.4, 1.9]) + min(max((height - 1.8) * 0.5, -0.2), 0.6)
 
 
-def note_events(notes, motion, height):
-    good, bad, bad_saber, band = replay_hits(notes, motion)
+def _dot_angles(blade, vel, f):
+    way = vel[max(f - 2, 0):f + 3, :2].mean(0)
+    way = np.array([*way, 0.0]) / (np.linalg.norm(way) + 1e-9)
+    b = blade[max(f - RATE_BEFORE, 0):f + RATE_AFTER]
+    p0, p1 = b[:, 2], b @ way
+    ang = np.sign(p1) * np.degrees(np.arccos(np.clip(p0 / np.maximum(np.hypot(p0, p1), 1e-8), -1, 1)))
+    cut = min(f, RATE_BEFORE)
+    return ang[:cut], ang[cut:]
+
+
+def note_events(notes, motion, height, hits=None):
+    good, bad, bad_saber, band = replay_hits(notes, motion) if hits is None else hits
     hilt, blade = tips(motion.astype(np.float64))
     tip = hilt + blade
     vel = np.gradient(tip, axis=0) * FPS
@@ -248,32 +430,42 @@ def note_events(notes, motion, height):
         elif fb >= 0:
             f, kind, saber = fb, 1, bad_saber[k]
         else:
-            out.append((sec, x, y, c, d, 2, sec + MISS_AFTER, 0, 0.0, 0.0, 0.0, 0.0, np.zeros(3)))
+            out.append((sec, x, y, c, d, 2, sec + MISS_AFTER, 0, 0.0, 0.0, 0.0, 0.0, np.zeros(3), np.zeros(3)))
             continue
         j = f - int(round(sec * FPS)) - BAND[0]
         pre, post = band[k, max(j - RATE_BEFORE, 0):max(j, 0)], band[k, max(j, 0):j + RATE_AFTER]
+        if d == DOT:
+            pre, post = _dot_angles(blade[:, c], vel[:, c], f)
         before = np.clip(np.nanmin(pre) / -100, 0, 1) if np.isfinite(pre).any() else 0.0
         after = np.clip(np.nanmax(post) / 60, 0, 1) if np.isfinite(post).any() else 0.0
         h = hilt[f, saber]
         v = vel[f, saber]
         normal = np.cross(tip[f, saber] - h, v)
         normal /= np.linalg.norm(normal) + 1e-9
-        centre = np.array([LANES[min(max(x, 0), 3)], rows[min(max(y, 0), 2)], (sec - f / FPS) * notes.njs + 0.65])
+        centre = np.array([notes.centre[k, 0], rows[min(max(y, 0), 2)] + notes.centre[k, 1] - (FIRST_ROW + ROW * y),
+                           (sec - f / FPS) * notes.njs + 0.65])
         speed = float(np.linalg.norm(v))
         out.append((sec, x, y, c, d, kind, f / FPS, saber, float(before), float(after),
-                    abs(float(normal @ (centre - h))), speed, v / (speed + 1e-9)))
-    return out
+                    abs(float(normal @ (centre - h))), speed, v / (speed + 1e-9), normal))
+    return [e + (int(notes.scoring_type[k]),) if notes.scoring_type[k] else e for k, e in enumerate(out)]
+
+
+LINK, ANY, LINK_SCORE = CHAIN_LINK, 8, 20
 
 
 def replay_score(events):
     total, mult, progress = 0, 1, 0
     for e in sorted(events, key=lambda e: e[6]):
         if e[5] == 0:
-            cut = round(70 * e[8]) + round(30 * e[9]) + round(15 * (1 - min(e[10] / 0.3, 1)))
-            total += cut * mult
+            scoring_type = e[14] if len(e) > 14 else 0
+            cut = round(70 * e[8]) + (0 if scoring_type == CHAIN_HEAD else round(30 * e[9])) \
+                + round(15 * (1 - min(e[10] / 0.3, 1)))
+            if scoring_type == LINK:
+                cut = LINK_SCORE
             progress += 1
             if mult < 8 and progress >= mult * 2:
                 mult, progress = mult * 2, 0
+            total += cut * mult
         else:
             mult, progress = max(mult // 2, 1), 0
     return total
