@@ -793,9 +793,15 @@ parsing or conversion on the client. First no-fakes YouTube run passed: mirror -
 spark-b bsgen 68 s -> conversion 1.7 s -> Chromium -> AeroBeat runtime, 0 ms timing lag.
 Driver: `aerobeat-e2e-testing/scripts/real-youtube-run.js`.
 
-**Still open (pre-AWS):** scripted Spark/NAS setup instead of hand-built; background
-worker and job-status route; real usage counts (quota is hard-coded 0); real weights
-hash; ffmpeg.wasm; upload provider; AeroBeat app integration (needs Derrick's UX call).
+**Pre-AWS build-out done (2026-11-29):** scripted host setup
+(`ops/setup-gpu-worker.sh`, `aerobeat-vendor-youtube/ops/setup-mirror-host.sh`);
+queued requests (202 + job), worker (`scripts/worker.js`), job status; real usage
+accounting (daily quota, 10/h YouTube per athlete; local and DynamoDB); weights hash
+from model files; ffmpeg.wasm encoder; upload provider. Bugs found on the way: plain
+errors with known codes became `internal`; uploads unresolvable after audio deletion.
+
+**Deferred:** AeroBeat app integration, to plan with the AeroBeat Coordinator (demo
+needs plus the theming/artwork work).
 
 **Next (needs AWS key):** GPU worker on g6.xlarge, API front door, CloudFront,
 quota request. Access steps: `aerobeat-bsgen-service/docs/aws-access-setup.md`.
