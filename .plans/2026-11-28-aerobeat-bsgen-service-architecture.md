@@ -737,6 +737,33 @@ retention, playlist and batch endpoints. All need Derrick.
 the four decisions that need Derrick: region and instance shape, multi-version
 retention depth, regeneration audio retention, and the takedown workflow.
 
+## Provider-agnostic audio phase (2026-11-29)
+
+**Correction.** Earlier sections say the service stores charts only. Until commit
+5253f65 it did not: it stored bsgen's full package, song included.
+
+**Now:** the gated package is split. The song is dropped and
+`aerobeat-generation.json` records the audio source, how to verify it (SHA-256, or
+duration for extracted YouTube audio), and the edits bsgen made before timing notes:
+up to 2 s lead-in silence and a loudness gain. The client fetches the original audio,
+replays the edits, and rebuilds the package. One design for BeatSaver, uploads and
+YouTube; the YouTube server fallback sends audio once and keeps it at most 24 h.
+Verified on a real package: 0 ms lag, correlation 1.0, passes real intake. Charts zip
+27 KB versus 2.4 MB.
+
+**Also done:** version tiers (legacy/stable/preview, backfill stable only), admin
+takedown with tombstone and audit log, and a fix for failed queue items being
+stranded forever.
+
+**Decisions (Derrick):** us-east-1, g6.xlarge, 24 h audio retention, tombstone
+takedown, Sparks as a backfill option. Spark registry work filed as `dshoa-aeolc`
+(DSH Coordinator). Spark Center Coordinator offers spark-b during DeepSeek pauses; the
+recipe uses all four Sparks at ~110 GiB each, so it is one or the other.
+
+**Next:** 60-map benchmark on spark-b when the 3D pilot releases it (aarch64: build a
+torch venv and rebuild `_rules.abi3.so` from Rust). Then g6.xlarge once the quota
+lands. Browser port of assembly lives with the importer.
+
 ## Supporting repos this work implies
 
 Beyond the two service repos, three pieces of supporting work follow directly:
