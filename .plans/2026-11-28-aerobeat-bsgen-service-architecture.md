@@ -765,8 +765,22 @@ per map, 1.49x cookie's 3080. One process used ~2.2 GiB and ~28% GPU, so running
 several at once should help but is unmeasured. Full catalogue on one process: ~12 days
 on a Spark, ~8.3 on cookie. Details in `aerobeat-bsgen-service/docs/stress-results.md`.
 
-**Next:** concurrency test in the next DeepSeek pause; g6.xlarge benchmark once the
-quota lands; browser port of assembly with the importer; YouTube provider.
+**Pre-AWS build-out (2026-11-29, while Derrick sets up the IAM key):**
+- Concurrency: 4 processes per Spark is the sweet spot (1.72× one process, GPU 96%);
+  two Sparks scale near-linearly (2.72×). Top 2,000 maps ≈ 16 h on one Spark.
+- Browser assembly in `aerobeat-web-content-authoring`; on real Numb it matches the
+  Node reference to 5 ms and passes real intake. A browser Vorbis encoder still has to
+  be chosen; it is injected.
+- BeatSaver allows cross-origin downloads, so no relay is needed.
+- `aerobeat-vendor-youtube`: server-side yt-dlp (Derrick: plain browser, no wrapper).
+  **Risk:** YouTube's bot check blocked both pico and cookie. It probably needs a
+  dedicated account's cookies, which is a policy call for Derrick.
+- `aerobeat-vendor-aws`: S3 and DynamoDB stores, fenced queue, contract-tested against
+  emulators.
+- Bug fixed: the cache keyed on the caller's id, so a URL and a bare id were two maps.
+
+**Next (needs AWS key):** GPU worker on g6.xlarge, API front door, CloudFront,
+quota request. Access steps: `aerobeat-bsgen-service/docs/aws-access-setup.md`.
 
 ## Supporting repos this work implies
 
