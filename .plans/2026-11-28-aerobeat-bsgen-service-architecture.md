@@ -786,6 +786,17 @@ only, capped at 120/hour, with a path setting for the later move to a home NAS. 
 YouTube is an experimental paid feature with per-athlete and overall hourly caps.
 Whether AWS needs a home-network relay for live requests is checked once the key exists.
 
+**Server-side conversion (Derrick, 2026-11-29, all providers):** the job now generates,
+converts with AeroBeat's own converter, validates, and stores Flow/Boxing packages plus
+the raw bsgen charts. The client attaches the song and exports AEROPKG1; no Beat Saber
+parsing or conversion on the client. First no-fakes YouTube run passed: mirror ->
+spark-b bsgen 68 s -> conversion 1.7 s -> Chromium -> AeroBeat runtime, 0 ms timing lag.
+Driver: `aerobeat-e2e-testing/scripts/real-youtube-run.js`.
+
+**Still open (pre-AWS):** scripted Spark/NAS setup instead of hand-built; background
+worker and job-status route; real usage counts (quota is hard-coded 0); real weights
+hash; ffmpeg.wasm; upload provider; AeroBeat app integration (needs Derrick's UX call).
+
 **Next (needs AWS key):** GPU worker on g6.xlarge, API front door, CloudFront,
 quota request. Access steps: `aerobeat-bsgen-service/docs/aws-access-setup.md`.
 
