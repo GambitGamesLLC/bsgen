@@ -760,9 +760,13 @@ takedown, Sparks as a backfill option. Spark registry work filed as `dshoa-aeolc
 (DSH Coordinator). Spark Center Coordinator offers spark-b during DeepSeek pauses; the
 recipe uses all four Sparks at ~110 GiB each, so it is one or the other.
 
-**Next:** 60-map benchmark on spark-b when the 3D pilot releases it (aarch64: build a
-torch venv and rebuild `_rules.abi3.so` from Rust). Then g6.xlarge once the quota
-lands. Browser port of assembly lives with the importer.
+**Spark benchmark done (spark-a, Derrick's redirect):** 60/60 playable, mean 44.8 s
+per map, 1.49x cookie's 3080. One process used ~2.2 GiB and ~28% GPU, so running
+several at once should help but is unmeasured. Full catalogue on one process: ~12 days
+on a Spark, ~8.3 on cookie. Details in `aerobeat-bsgen-service/docs/stress-results.md`.
+
+**Next:** concurrency test in the next DeepSeek pause; g6.xlarge benchmark once the
+quota lands; browser port of assembly with the importer; YouTube provider.
 
 ## Supporting repos this work implies
 
