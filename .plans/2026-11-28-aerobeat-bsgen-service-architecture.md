@@ -779,6 +779,13 @@ on a Spark, ~8.3 on cookie. Details in `aerobeat-bsgen-service/docs/stress-resul
   emulators.
 - Bug fixed: the cache keyed on the caller's id, so a URL and a bare id were two maps.
 
+**YouTube (2026-11-29):** the bot check depends on the network. pico and cookie (UCF
+campus) are blocked even with PO tokens; the Sparks' home Charter connection works
+without them. A backfill mirror is live on spark-d `~/aerobeat-audio`, CPU and network
+only, capped at 120/hour, with a path setting for the later move to a home NAS. Derrick:
+YouTube is an experimental paid feature with per-athlete and overall hourly caps.
+Whether AWS needs a home-network relay for live requests is checked once the key exists.
+
 **Next (needs AWS key):** GPU worker on g6.xlarge, API front door, CloudFront,
 quota request. Access steps: `aerobeat-bsgen-service/docs/aws-access-setup.md`.
 
