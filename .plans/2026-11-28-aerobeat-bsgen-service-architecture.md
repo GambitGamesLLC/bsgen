@@ -726,8 +726,16 @@ hardware before AWS got involved.
 **Docs:** `aerobeat-docs/docs/architecture/generated-chart-service-api.md` holds the
 client contract - routes, error taxonomy, tier rules.
 
+**Stress run passed.** 60 corpus maps, full ladder each: 60/60 playable, zero
+failures, mean 30.4s, median 28.5s, range 11.9-66.1s. Scope limits recorded in
+`aerobeat-bsgen-service/docs/stress-results.md` - popular maps only, no concurrency.
+
 **Not done, deliberately:** AWS provisioning, `aerobeat-vendor-aws`, multi-version
 retention, playlist and batch endpoints. All need Derrick.
+
+`aerobeat-bsgen-service/docs/aws-seam.md` states what the adapter must satisfy and
+the four decisions that need Derrick: region and instance shape, multi-version
+retention depth, regeneration audio retention, and the takedown workflow.
 
 ## Supporting repos this work implies
 
