@@ -803,7 +803,14 @@ errors with known codes became `internal`; uploads unresolvable after audio dele
 **Deferred:** AeroBeat app integration, to plan with the AeroBeat Coordinator (demo
 needs plus the theming/artwork work).
 
-**Next (needs AWS key):** GPU worker on g6.xlarge, API front door, CloudFront,
+**AWS live (2026-11-29):** key installed; agent policy rev 4 (only AeroBeat resources
+changeable, tag-on-create, DNS only under api.*). API deployed to
+https://api.aerobeat-workouts.com via `aerobeat-vendor-aws/ops/deploy.sh`; live smoke
+test passed. GPU quota (L-DB2E81BA, 8 vCPU) pending AWS review.
+
+**Next:** GPU worker on AWS once quota lands; YouTube from AWS test; real accounts.
+
+**Earlier next list (needs AWS key):** GPU worker on g6.xlarge, API front door, CloudFront,
 quota request. Access steps: `aerobeat-bsgen-service/docs/aws-access-setup.md`.
 
 ## Supporting repos this work implies
