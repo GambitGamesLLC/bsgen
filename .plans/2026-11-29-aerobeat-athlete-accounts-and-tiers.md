@@ -9,7 +9,14 @@ www, localhost:5173 at `/auth/callback`); managed login v2 at the Cognito prefix
 `aerobeat-workouts.auth.us-east-1.amazoncognito.com`. Certificate for
 `auth.aerobeat-workouts.com` is issued, but Cognito refuses that custom domain until the
 apex `aerobeat-workouts.com` has an A record (the game site is not deployed yet). Move
-to `auth.` once the game site is live; Google's redirect URI changes then. Owner: Pico.
+to `auth.` once the game site is live; Google's redirect URI changes then.
+
+**2026-11-30:** Google sign-in live and verified (Derrick's account signed in).
+Site live at https://www.aerobeat-workouts.com (game 0.0.158 + /legal/privacy/,
+/legal/terms/, repo aerobeat-website). The `auth.` custom domain is still deferred:
+Cognito requires cloudfront:UpdateDistribution, which the agent policy's tag rule
+denies for Cognito's own untagged distribution. Sign-in stays on the Cognito prefix
+domain until a narrow policy exception is worth adding. Owner: Pico.
 Parent plan: `2026-11-28-aerobeat-bsgen-service-architecture.md`.
 
 ## Goal
