@@ -1,6 +1,13 @@
 # AeroBeat accounts and billing: vendor split and web manager
 
-Status: approved by Derrick 2026-11-30 (option 1: `aerobeat-web-api`). Owner: Pico.
+Status: DONE 2026-11-30 (steps 1-4; step 5 READMEs done, architecture docs via the
+separate docs pass). Owner: Pico.
+
+Result: athletes table live (Derrick migrated as admin; tiers apply on the next request);
+aerobeat-vendor-cognito, aerobeat-vendor-stripe, aerobeat-web-vendor-cognito,
+aerobeat-web-api published; check-seams forbids vendor imports in the service; live
+recheck passed; real-browser sign-in test passed. Bug found and fixed: the API answered
+CORS preflight with 400, which would have blocked every signed-in browser call.
 Parent: `2026-11-29-aerobeat-athlete-accounts-and-tiers.md`.
 
 ## Why
