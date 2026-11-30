@@ -852,3 +852,10 @@ stage must validate through:
   and obstacle counts
 
 Both are cheap and both catch classes of defect that shape checks miss.
+**2026-11-30 (on-demand AWS GPU worker, done):** API starts a worker (g6 → g5 → g4dn,
+any us-east-1 zone) when work is queued; worker drains the queue and self-terminates
+after 10 idle minutes. Live e2e passed (BeatSaver 562b2: generated, converted, served,
+worker terminated). Bugs fixed on the way: Info.dat v4 song lookup, bsgen crash on an
+unrated difficulty, zip missing on the image, GPU capacity fallback. Licensing: MIT code
++ CC BY-NC 4.0 art/docs applied across 26 repos (gambit-bsgen stays AGPL-3.0).
+Next: Spark workers first, AWS as overflow (needs Spark Center windows).
