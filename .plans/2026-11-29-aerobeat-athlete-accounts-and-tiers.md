@@ -1,6 +1,15 @@
 # AeroBeat athlete accounts and tiers
 
-Status: approved 2026-11-29. Step 1 in progress (policy pastes pending); steps 5 and the Stripe step need Derrick's setup. Owner: Pico.
+Status: approved 2026-11-29. Step 1 done (both policies live). Step 2 in progress.
+GPU quota approved 2026-11-30 (8 vCPU).
+
+**Live (2026-11-30):** pool `us-east-1_5vfqfRKzQ`; app client `aerobeat-game`
+(`5muqonff85cduklpdd0941qftn`, public, code flow, callbacks aerobeat-workouts.com,
+www, localhost:5173 at `/auth/callback`); managed login v2 at the Cognito prefix domain
+`aerobeat-workouts.auth.us-east-1.amazoncognito.com`. Certificate for
+`auth.aerobeat-workouts.com` is issued, but Cognito refuses that custom domain until the
+apex `aerobeat-workouts.com` has an A record (the game site is not deployed yet). Move
+to `auth.` once the game site is live; Google's redirect URI changes then. Owner: Pico.
 Parent plan: `2026-11-28-aerobeat-bsgen-service-architecture.md`.
 
 ## Goal
