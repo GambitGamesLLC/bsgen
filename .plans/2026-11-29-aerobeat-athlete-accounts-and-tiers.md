@@ -11,6 +11,14 @@ www, localhost:5173 at `/auth/callback`); managed login v2 at the Cognito prefix
 apex `aerobeat-workouts.com` has an A record (the game site is not deployed yet). Move
 to `auth.` once the game site is live; Google's redirect URI changes then.
 
+**2026-11-30 (Stripe, test mode):** Gambit Games LLC Stripe account (fallback: AeroBeat is
+a product, no DBA). Product AeroBeat Premium $5/month, no trial (Derrick). Checkout,
+customer portal, signed webhooks live at api.aerobeat-workouts.com/v1/billing/*; secrets in
+Secrets Manager `aerobeat-stripe`. Verified: Derrick paid with a test card in real
+Checkout -> athlete became paid; a signed cancellation event -> free. Fixed: events for
+deleted accounts were retried forever. Remaining: go live (move product/price/portal/
+webhook to the live key Derrick sent; it is stored on pico, unused).
+
 **2026-11-30 (API):** steps 3–4 done. The API verifies Cognito ID tokens, reads
 `custom:tier` (default free), and has the admin tier route. Live test with real Cognito
 users passed (free 3/day then 429, YouTube refused for free, promote to paid works after
