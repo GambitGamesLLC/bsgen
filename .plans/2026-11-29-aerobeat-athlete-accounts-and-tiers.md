@@ -11,6 +11,12 @@ www, localhost:5173 at `/auth/callback`); managed login v2 at the Cognito prefix
 apex `aerobeat-workouts.com` has an A record (the game site is not deployed yet). Move
 to `auth.` once the game site is live; Google's redirect URI changes then.
 
+**2026-11-30 (API):** steps 3–4 done. The API verifies Cognito ID tokens, reads
+`custom:tier` (default free), and has the admin tier route. Live test with real Cognito
+users passed (free 3/day then 429, YouTube refused for free, promote to paid works after
+token refresh, no self-promotion). Derrick's Google account is `admin`. Remaining: step 6
+(browser auth package) and Stripe (waiting on Derrick's account).
+
 **2026-11-30:** Google sign-in live and verified (Derrick's account signed in).
 Site live at https://www.aerobeat-workouts.com (game 0.0.158 + /legal/privacy/,
 /legal/terms/, repo aerobeat-website). The `auth.` custom domain is still deferred:
