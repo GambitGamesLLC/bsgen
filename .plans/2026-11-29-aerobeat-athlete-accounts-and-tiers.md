@@ -11,6 +11,14 @@ www, localhost:5173 at `/auth/callback`); managed login v2 at the Cognito prefix
 apex `aerobeat-workouts.com` has an A record (the game site is not deployed yet). Move
 to `auth.` once the game site is live; Google's redirect URI changes then.
 
+**2026-11-30 (Stripe LIVE, done):** live product/price/portal/webhook created; Secrets
+Manager `aerobeat-stripe` now holds the live config (test config kept as
+`aerobeat-stripe-test`). Tester code `AEROBEAT-TESTER` (100% off forever, 10 uses).
+Verified with Derrick's real checkout: $0 invoice paid, subscription active and linked,
+checkout.session.completed delivered; portal cancel -> cancel_at_period_end and
+customer.subscription.updated delivered, no errors. Billing complete; game UI (sign in,
+Subscribe, Manage billing) belongs to the AeroBeat integration.
+
 **2026-11-30 (Stripe, test mode):** Gambit Games LLC Stripe account (fallback: AeroBeat is
 a product, no DBA). Product AeroBeat Premium $5/month, no trial (Derrick). Checkout,
 customer portal, signed webhooks live at api.aerobeat-workouts.com/v1/billing/*; secrets in
