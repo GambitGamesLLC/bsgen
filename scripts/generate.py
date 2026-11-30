@@ -701,7 +701,7 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
         for s, lv, m in zip(stars, levels, made):
             if len(m) > 1:
                 log(f"{lv['difficulty']}: kept the one made at {lv['ask']:g}★" + (f" on the {lv['rhythm']:g}★ rhythm" if lv["rhythm"] != s else "")
-                    + f", rated {lv['est']:.1f}★ of {s:g} asked"
+                    + (f", rated {lv['est']:.1f}★" if lv.get('est') is not None else ", unrated") + f" of {s:g} asked"
                     f" ({len(m)} made: " + ", ".join(f"{x['ask']:g}→{x['est']}" for x in m) + ")")
         if not args.no_lights:
             log("making the lights")
