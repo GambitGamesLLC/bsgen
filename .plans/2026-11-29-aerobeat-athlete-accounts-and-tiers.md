@@ -1,6 +1,6 @@
 # AeroBeat athlete accounts and tiers
 
-Status: draft, awaiting Derrick's choices (below). Owner: Pico.
+Status: approved 2026-11-29. Step 1 in progress (policy pastes pending); steps 5 and the Stripe step need Derrick's setup. Owner: Pico.
 Parent plan: `2026-11-28-aerobeat-bsgen-service-architecture.md`.
 
 ## Goal
@@ -38,7 +38,15 @@ current athlete and token, using the standard browser redirect flow (no secrets 
 browser). The game's actual UI for this is part of the deferred AeroBeat integration
 work with the AeroBeat Coordinator; this plan only provides the package and a test page.
 
-## Decisions needed from Derrick
+## Decisions (Derrick, 2026-11-29)
+
+1. Google now; Apple and Discord later as needed.
+2. **Stripe for paid**, under Gambit Games LLC with an AeroBeat DBA if possible (no new
+   LLC). Derrick sets up the Stripe side.
+3. Cognito's built-in email for testing; SES from @aerobeat-workouts.com before launch.
+4. Second policy now.
+
+## Original questions
 
 1. **Social providers for launch:** Google only (recommended), or also Apple / Discord?
 2. **Paid tier source:** admin-set only for now (recommended), or wire a payment
@@ -53,13 +61,16 @@ work with the AeroBeat Coordinator; this plan only provides the package and a te
 ## Steps
 
 1. Second agent policy for Cognito (Derrick pastes; Pico verifies with the simulator).
-2. Cognito user pool `aerobeat-athletes` (Essentials or Lite plan), app client for the
+2. Cognito user pool `aerobeat-athletes` (created 2026-11-29: `us-east-1_5vfqfRKzQ`, Essentials,
+   deletion-protected) (Essentials or Lite plan), app client for the
    game, `auth.aerobeat-workouts.com` domain and certificate, tier attribute.
 3. Service: Cognito token check behind an identity seam (`resolveIdentity`), local fake
    for tests; admin tier route; unit and e2e tests.
 4. Deploy: Lambda gets the pool settings; live test with a real test account (free
    allowance enforced, admin can promote to paid, YouTube allowed once paid).
 5. Google sign-in (after Derrick registers the Google app).
+5b. Stripe: checkout for paid, webhook sets tier `paid`, cancellation sets it back to `free`
+    (after Derrick's Stripe account and DBA are in place).
 6. Browser auth package + test page; Chromium test of sign in, token, sign out.
 7. Docs (API, how to grant tiers, how to add a provider) and plan update.
 
