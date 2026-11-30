@@ -1,0 +1,70 @@
+# AeroBeat athlete accounts and tiers
+
+Status: draft, awaiting Derrick's choices (below). Owner: Pico.
+Parent plan: `2026-11-28-aerobeat-bsgen-service-architecture.md`.
+
+## Goal
+
+Athletes can register and sign in with email or a social account, and the chart
+service knows each athlete's tier (free, paid, admin), so daily allowances, priority
+and the YouTube feature apply per athlete.
+
+## Recommended design
+
+**Sign-in: Amazon Cognito**, behind a vendor seam like every other AWS piece.
+
+- Free for the first 10,000 monthly active athletes on direct or social sign-in, then
+  about half a cent each on the Lite plan ([Cognito pricing](https://aws.amazon.com/cognito/pricing/)).
+- AWS hosts the sign-in pages (email + password, email verification, password reset),
+  so no login UI has to be built first.
+- Social sign-in: Google first. Apple and Discord later if wanted. Each provider needs
+  a one-time app registration by Derrick in that provider's console
+  ([Google setup](https://repost.aws/knowledge-center/cognito-google-social-identity-provider)).
+- Sign-in pages at `auth.aerobeat-workouts.com` (custom domain), so athletes never see
+  an amazoncognito.com address.
+- The API checks the Cognito sign-in token on every request (standard JWT check, no
+  extra AWS call), and reads the athlete's tier from it.
+
+**Tiers: stored on the account, set by the service, never by the athlete.**
+
+- New accounts are `free`.
+- `paid` is set by an admin route today (`POST /v1/admin/athletes/:id/tier`), and by a
+  payment provider's webhook later.
+- `admin` is set by hand for Derrick.
+- Changing a tier takes effect at the athlete's next sign-in refresh (under an hour).
+
+**The game client** (aerobeat-web-*): a small auth vendor package with sign in, sign out,
+current athlete and token, using the standard browser redirect flow (no secrets in the
+browser). The game's actual UI for this is part of the deferred AeroBeat integration
+work with the AeroBeat Coordinator; this plan only provides the package and a test page.
+
+## Decisions needed from Derrick
+
+1. **Social providers for launch:** Google only (recommended), or also Apple / Discord?
+2. **Paid tier source:** admin-set only for now (recommended), or wire a payment
+   provider (Stripe, etc.) in this plan?
+3. **Email sending:** Cognito's built-in sender (free, about 50 emails a day, "no-reply@
+   verificationemail.com") for testing (recommended now), then Amazon SES from
+   `@aerobeat-workouts.com` before public launch.
+4. **Policy:** the agent policy is 23 characters from AWS's size limit. Cognito work
+   needs a second, small policy (`aerobeat-agent-auth`) that Derrick attaches, limiting
+   Cognito changes to AeroBeat's own user pool.
+
+## Steps
+
+1. Second agent policy for Cognito (Derrick pastes; Pico verifies with the simulator).
+2. Cognito user pool `aerobeat-athletes` (Essentials or Lite plan), app client for the
+   game, `auth.aerobeat-workouts.com` domain and certificate, tier attribute.
+3. Service: Cognito token check behind an identity seam (`resolveIdentity`), local fake
+   for tests; admin tier route; unit and e2e tests.
+4. Deploy: Lambda gets the pool settings; live test with a real test account (free
+   allowance enforced, admin can promote to paid, YouTube allowed once paid).
+5. Google sign-in (after Derrick registers the Google app).
+6. Browser auth package + test page; Chromium test of sign in, token, sign out.
+7. Docs (API, how to grant tiers, how to add a provider) and plan update.
+
+## Not in scope
+
+The game's sign-in screens and account UI (AeroBeat integration, later), payments,
+account deletion flows beyond Cognito's built-in (follow-up Bead), SES production
+email (follow-up before public launch).
