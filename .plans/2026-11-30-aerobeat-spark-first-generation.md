@@ -1,6 +1,18 @@
 # AeroBeat: Spark-first generation, AWS as overflow
 
-Status: draft plan, awaiting Derrick's approval of a Spark schedule. No Spark windows will
+Status: decisions made 2026-11-30 (via AeroBeat Coordinator). Backfill ON HOLD pending the
+map-format audit (webcam + VR support); do not start it until the Coordinator relays the verdict.
+
+Decisions:
+1. Fixed nightly window 00:00–06:00 ET, mainly for backfill until it is done. While Sparks
+   are claimed, they take jobs; AWS joins only when more than 10 are queued.
+2. Testing: Derrick has the Sparks claimed for test runs (no AWS cost), then hands them back.
+3. Credentials: Derrick creates IAM user `aerobeat-spark-worker` with
+   `aerobeat-vendor-aws/ops/spark-worker-policy.json`; key goes in `~/.aws/credentials`
+   (profile `aerobeat-spark-worker`) on each Spark that runs workers.
+4. Nightly windows are arranged with the Spark Center Coordinator once backfill is cleared.
+
+Original: No Spark windows will
 be taken until then: a GPU window stops DeepSeek for the whole fleet. Owner: Pico (Task
 Lead under the AeroBeat Coordinator).
 
