@@ -1,6 +1,8 @@
 # AeroBeat Capture Data: recording athlete motion per run
 
-Status: **draft for Derrick** (2026-12-01). Owner: Pico (API/storage). The game side
+Status: **approved and live (API) 2026-12-01.** Derrick: on for all signed-in athletes, **opt-out** (`PUT /v1/me/prefs {captureOptOut}`); uploads deferrable. Built: presigned PUT size-locked to the declared `bytes` (≤10 MB), idempotent complete, list/read, 90-day lifecycle (in deploy.sh). Not built: best-run pinning (with ghost mode). Original draft below.
+
+Was: Owner: Pico (API/storage). The game side
 (recording, replay) belongs to the VR gameplay Lead. Derrick asked for it via the
 AeroBeat Coordinator.
 
