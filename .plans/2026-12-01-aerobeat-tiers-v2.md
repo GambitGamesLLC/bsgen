@@ -1,7 +1,13 @@
 # AeroBeat tiers v2: daily playlist, paid library, playlist archive
 
-Status: **decisions made 2026-12-01 (two rounds). The revised sections below need
-Derrick's approval before slices 2+.** Slice 1 is live and stays live. Owner: Pico (Task
+Status: **APPROVED 2026-12-01 (round 3). Executing slices 2+.** Slice 1 is live.
+
+Round 3 answers (Derrick): group name **For You**; stats designed as a general **athlete
+activity profile** (plays, songs, durations, mode, input type, scores; calories later;
+popularity is its first consumer; leaderboards, fitness tracking, habit rewards later);
+IGDB + TMDB approved (Derrick creates accounts); US holidays first; Derrick approves the
+first 4 batches; **no YouTube curation budget** (only the existing mirror/account rate
+limits); daily is **about 20 minutes (3–4 songs)**; stay one month ahead. Owner: Pico (Task
 Lead under the AeroBeat Coordinator). Supersedes the tiers section of
 `2026-11-29-aerobeat-athlete-accounts-and-tiers.md`.
 
@@ -56,7 +62,7 @@ Lead under the AeroBeat Coordinator). Supersedes the tiers section of
 | Daily count | `aerobeat-meta`, `count#<athlete>#<UTC date>` | counted picks today |
 | Playlist | `aerobeat-meta`, `playlist#<id>` | title, theme, songs, BPM range, tags, release date, status, curator and reviewer session ids, review log |
 | Calendar slot | `aerobeat-meta`, `daily#<date>` | playlist id, status |
-| Play event | `aerobeat-plays` (new table, TTL 400 days) | athlete, playlist or song, started/finished, date |
+| Activity event | `aerobeat-activity` (new table; key athlete, sort time#id) | kind (`song_play`, `playlist_play`, later `workout`, `reward`), song, playlist, started/ended, duration, mode (flow/boxing), input (webcam/vr/…), difficulty, score fields, optional calories; schema version |
 | Popularity | `aerobeat-meta`, `pop#<window>#<playlist>` | plays, unique athletes, picks; rebuilt nightly |
 | Theme calendar | `aerobeat-meta`, `theme#<date>` | event, region, source, proposed by |
 | Chart | `aerobeat-catalog` (exists) | adds `audioCheckedAt`, `audioAvailable` |
@@ -138,8 +144,8 @@ Lead under the AeroBeat Coordinator). Supersedes the tiers section of
   carry their own audio.
 - **YouTube:** only for recent or topical songs that BeatSaver doesn't have.
   - Fetched through the home-network mirror.
-  - Limited by the existing shared hourly cap plus a curation budget (setting, default 20
-    a week).
+  - Limited only by the existing hourly rate limits that protect the mirror and the
+    YouTube account; no separate curation quota (~120 songs a month total).
   - Same rules as athlete requests: charts only, no audio stored on AWS. The game fetches
     the audio itself.
   - A YouTube song is kept only if the mirror's availability check passes on the day
@@ -148,7 +154,7 @@ Lead under the AeroBeat Coordinator). Supersedes the tiers section of
 **Mechanical checks (script, run by both Leads):**
 - every chart is generated and valid (all 5 difficulties);
 - audio is available;
-- BPM spread, no repeated artist in a playlist, length 20–40 minutes, warm-up first, the
+- BPM spread, no repeated artist in a playlist, length 15–25 minutes (3–4 songs), warm-up first, the
   hardest song not last;
 - no song repeated within 12 weeks;
 - no explicit titles or covers (word list plus BeatSaver NSFW flag).
