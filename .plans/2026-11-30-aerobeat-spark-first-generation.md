@@ -1,7 +1,110 @@
 # AeroBeat: Spark-first generation, AWS as overflow
 
-Status: decisions made 2026-11-30 (via AeroBeat Coordinator). Backfill ON HOLD pending the
-map-format audit (webcam + VR support); do not start it until the Coordinator relays the verdict.
+Status: active catch-up backfill, approved via AeroBeat Coordinator and Spark Center.
+
+## RESUME — 2026-12-02 11:59 ET
+
+Owner: bsgen/API Task Lead `session-6364dc40-67fe-4170-9abf-f676429d7b6c` on pico.
+Repos: `/home/derrick/.dsh/projects/aerobeat/`. This checkpoint supersedes old hold text below.
+
+### Immediate next steps
+
+1. **Finish post-promotion sign-in check.** Release Lead says root, `/releases/0.1.1/`
+   and `/review/latest/` are now version 0.1.1, assembly 44f69ea. Staging sign-in already
+   passed 4/4 through the real Settings → Sign in button. Run
+   `aerobeat-website/ops/e2e-release-signin.mjs <url>` for root and releases/0.1.1.
+   Playwright resolves from web-content-authoring, not website: copy script temporarily
+   there (existing `_rs.mjs` may remain), run under `flock -w 900 ../.browser.lock` with
+   `AWS_PROFILE=aerobeat AWS=$HOME/.local/bin/aws`. Latest combined foreground run hit
+   the harness 600-second timeout before output; no passing result recorded. Check
+   whether waiting on browser lock before repeating. Do not bypass the shared lock.
+   Use managed background jobs for long runs and collect them. Staging evidence was
+   real hosted sign-in with a temporary Cognito user, cleaned up afterwards.
+2. **Check cookie mirror completion.** SSH cookie; read `~/aerobeat-mirror/runs.jsonl`
+   and `run.log`. First full run: 2163 maps; last observed 1319 map directories, 9 GB,
+   still running at 11:43. Trial: 60 maps, 452 MB, no errors. Report actual total/growth.
+3. **Keep Spark backfill supervised.** b/c/d each run four workers (resynced at 11:45
+   to vendor-aws 67d583f to support My Music uploads). a is NOT granted yet: wait for
+   Spark Center message after Release Lead's 14:00 freeze. All windows end 23:30 ET;
+   script timers target 23:25; reminder schedule-13 checks stop at 23:28. Must verify
+   no worker or generate.py and GPU only GRD, then report per Spark to Spark Center.
+
+### Current state and approved scope
+
+- Night 2 was missed: pico battery hibernation left session-local reminders overdue.
+  Never claim session reminders wake a powered-down host. Old schedules 8/9/11 removed.
+- Catch-up started Dec 2: d ~07:25, b ~08:08, c ~09:19; c returned for theme work at
+  10:08 and resumed ~11:20. Latest catalog count 2508 at 11:48. Holiday/media batches
+  run at priority 0.5 or 0.6 before bulk priority 0. AWS only takes priority >=1.
+- One AWS g5 `i-06f2ec03a4c099c56` launched 11:42 for upload tests; check queued or
+  leased priority>=1 work and idle shutdown. Do not stop legitimate athlete work.
+- My Music Lead found old Spark code failing upload jobs. Current workers include
+  upload provider; that Lead is rerunning its E2E. It may resync within approved window.
+- Curator Reaping playlist `daily-2027-01-09-reaping`: all charts ready, submitted,
+  waiting Reviewer. Derrick approved scheduling Jan 9 once review passes. Do not
+  bypass review. Generic daily-2027-01-09 will be rejected by Curator.
+- Scheduled Dec 2–16, 18, 21, 25. Latest guard 68/68 covers approved/pending/scheduled
+  songs, NOT merely scheduled songs. New approvals arrive via Coordinator; /check
+  first, then status transition, guard, confirmation. Do not schedule on failed check.
+
+### Source changes and evidence
+
+- Website b3fd9fe: shared `/auth/callback` completes PKCE, then forwards to same-origin
+  path encoded in OAuth state. E2E forwarder 5/5 from latest and releases/0.1.0 using
+  vendor directly; this did NOT prove those old builds' menu wiring.
+- Cognito vendor 5730d85 adds `beginSignIn({returnPath})`; integration 246ec56 wires it.
+  Website b502564: real menu sign-in staging E2E 4/4 on 0.1.1; press retries needed
+  around bubble animation. Script produces `/tmp/release-signin.png` (reboot clears tmp).
+- Vendor-aws ff4d6b3 adds upload provider; current main 67d583f at last resync.
+- Catalog listing `/v1/catalog/maps?provider=beatsaver` deployed; mirror script in
+  vendor-aws `ops/beatsaver-mirror.mjs` committed/pushed. Mirrors charted maps, skips
+  metadata `nsfw`, sequential CDN downloads, batched metadata, 429 backoff, old zips kept.
+  Popularity currently inherited from catalog/backfill selection, not an explicit
+  independent popularity filter. Internal only, never serve mirrored audio.
+- Cookie external project drive sdb1 FAILED 10:29 Dec 2: journal aborted, emergency
+  shutdown, read/write I/O errors. Coordinator informed. Do not repair/remount it.
+  Mirror instead uses cookie internal disk `~/aerobeat-mirror` (~389 GB free initially).
+  Cron Sunday 03:17, script in bin/, logs run.log and runs.jsonl; weekly reminder
+  schedule-14 checks age (<8 days), failures and growth. No AWS credentials on cookie.
+- YouTube relay on spark-d CPU only, `~/aerobeat-audio/relay/`, must remain untouched
+  by backfill sync/cleanup. URL→relay→AWS generation→package/audio verified for Rick
+  Astley and fresh Gangnam Style. Chromium assembly/runtime validation passed for
+  Rick's five difficulties; this is NOT evidence of a full timed gameplay/audio run.
+  Requester pick-gated audio, 24h expiration. Fixed queue Scan pagination, relay
+  jsRuntimes array/backoff, normalized URL pick keys. Do not overstate proof.
+- API CORS includes PUT prefs, Cognito/CDNs/S3 allowed in review/root CSP via live
+  CloudFront policies. Review policy v5 ID 601311d6-bcbf-4408-ae39-0a8db51e54b6.
+
+### Publishing rules
+
+- Design `/review/`: use clean sibling worktree (scripts need sibling repos), currently
+  from release/0.1.1 44f69ea, NOT main if pins differ. publish-review.sh subfolder syncs
+  leave integration and branch-published menu-layouts untouched. Remove own worktree.
+- `/review/integration/`: build-integration-review.sh then publish-integration.sh,
+  requested commit only. Last published 7b54b1a.
+- `/review/menu-layouts/`: branch worktree aerobeat-web-assembly-menu-layouts; archive
+  requested commit, sync ONLY design/menu-layouts with --delete. Last f8a1651,
+  bundle index-BaI4KkHe.js, 85 files under shots. Do not overwrite with main content.
+- Mirror and backfill heavy work stay remote; pico is battery-powered.
+
+### Contacts (all local except Spark Center)
+
+- Coordinator: session-43415b9f-d800-4133-977e-393b093a76a8
+- Spark Center on **chip**: session-0c20067c-e726-47ae-b07c-ffe81bedf425
+- Release: session-4c3a4f76-3b21-4ed8-8d63-f2aa8b810958
+- Integration: session-4672642e-3b18-4eaa-b364-1df9269fb221
+- Curator: session-f5bc11df-fc30-48c0-a0cd-70080c4f2dbe
+- Reviewer: session-c1650448-f3df-4165-a84b-c87bb469e301
+- VR: session-c19cd218-3f85-4a64-bfcb-ac617b1fc6bc
+- My Music: session-71d8bc10-4bf4-41e3-b90f-b1b1e0cb8f53
+- Layouts: session-81394790-6fbe-47f5-96ee-ccb07274e792
+- Remix: session-123e9d6d-3c8a-4115-b432-decb4200c817
+
+No new goal/peer creation: operate as assigned Lead. Protect unrelated dirty work;
+last known vendor-aws dirty ops/dmca-rehearsal.mjs belonged to another Lead.
+Use AWS profile aerobeat, CLI ~/.local/bin/aws; never print credentials.
+
+## Earlier decisions (historical)
 
 Decisions:
 1. Fixed nightly window 00:00–06:00 ET, mainly for backfill until it is done. While Sparks
