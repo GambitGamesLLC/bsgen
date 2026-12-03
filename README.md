@@ -54,6 +54,32 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 If bsgen made you a map you liked, a star on this repo helps a lot ⭐
 
+## Experimental shared musical analysis
+
+`bsgen.musical_analysis.analyze_audio` is a pure CPU analyzer for sustained
+section changes, energy summaries and drop candidates from original mono PCM.
+It is the shared first slice for future Mixed Mode, directional lanes and
+knee placement. It is **not yet connected to generation or exported charts**,
+and does not make those gameplay features available.
+
+The versioned result keeps source-audio time separate from chart time. Pass an
+explicit `audio_lead_in_seconds` when the generator adds leading silence, and
+optional `beat_times` containing chart seconds at consecutive authored beats.
+No fixed BPM or athlete-specific timing is inferred. A candidate is a numerical
+heuristic, not a guaranteed semantic drop or verse/chorus label; sparse or steady
+audio may return no useful transition. Consumer preparation windows and collision
+rules remain separate from audio detection.
+
+Run focused tests from the repository root with:
+
+```sh
+python -m unittest discover -s tests -p 'test_musical_analysis.py' -v
+```
+
+Use an existing environment with the project's NumPy and SciPy dependencies.
+The implementation plan and actual validation results live in
+`.plans/2026-12-03-shared-musical-analysis.md`.
+
 ## License
 
 AGPL-3.0
