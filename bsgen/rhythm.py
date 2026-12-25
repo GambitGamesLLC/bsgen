@@ -385,7 +385,8 @@ def bar_repeat(ticks):
     if len(keys) < REPEAT_BARS:
         return 0.0
     from collections import Counter
-    return max(Counter(k for k in keys[i:i + REPEAT_BARS] if k).most_common(1)[0][1]
+    # A window of only empty bars has no repeated pattern: count it as 0, never IndexError.
+    return max(max(Counter(k for k in keys[i:i + REPEAT_BARS] if k).values(), default=0)
                for i in range(len(keys) - REPEAT_BARS + 1)) / REPEAT_BARS
 
 
