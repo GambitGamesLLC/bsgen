@@ -1493,6 +1493,8 @@ def song_mel(y, sr):
 
 TAIL_DB, TAIL_GRACE = 20.0, 1.0
 FADE_DB, FADE_SECS, FADE_GRACE, FADE_BEND = 8.0, (1.5, 8.0), 0.5, 2.5
+# Off by default. On: a quiet or fading ending still counts as song until it is QUIET_DB below the usual level.
+THROUGH_FADE, QUIET_DB = False, 40.0
 
 
 def song_end(logmel, fps):
@@ -1500,6 +1502,8 @@ def song_end(logmel, fps):
     power = (10 ** (np.asarray(logmel, np.float32) / 10)).sum(1)
     db = uniform_filter1d(10 * np.log10(power + 1e-10), max(int(fps), 1))
     usual = np.percentile(db, 75)
+    if THROUGH_FADE:
+        return (np.flatnonzero(db >= usual - QUIET_DB)[-1] + 1) / fps
     loud = np.flatnonzero(db >= usual - TAIL_DB)
     if not len(loud):
         return len(db) / fps + TAIL_GRACE

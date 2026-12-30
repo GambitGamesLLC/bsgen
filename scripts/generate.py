@@ -235,6 +235,7 @@ def parser():
                                                                                   if kind != "chain" else "; chains only when asked for)")
                         + ", for map models trained with the amounts")
     ap.add_argument("--no-lights", action="store_true", help="leave the lightshow out")
+    ap.add_argument("--play-through-fade", action="store_true", help="keep placing notes through a quiet or fading ending")
     ap.add_argument("--light-audio", type=float, default=None, help=argparse.SUPPRESS)
     ap.add_argument("--lights", choices=["model", "old", "rules"], default="model",
                     help="model: the lighting model (the whole song heard at once, all difficulties' shows written "
@@ -464,6 +465,7 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
     beat_times = tempo.to_seconds(np.arange(0, n_beats + 16, dtype=float))
     grid_times = tempo.to_seconds(np.arange(0, n_beats + 16, dtype=float) + offset)
     logmel, fps = sample.song_mel(y, sr)
+    sample.THROUGH_FADE = bool(getattr(args, "play_through_fade", False))
     end_beat = float(tempo.to_beats(np.array([sample.song_end(logmel, fps)]))[0])
     model = model or load_map_model(args.model, args.ckpt, args.device)
     if args.list_mappers:
