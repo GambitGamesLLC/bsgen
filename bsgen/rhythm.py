@@ -30,6 +30,7 @@ EVEN_STARS, EVEN_MIN = [2, 5.5, 8, 10, 12, 14.5], [0.65, 0.60, 0.58, 0.53, 0.54,
 REPEAT_STARS, REPEAT_MAX, REPEAT_BARS = [3.5, 7.5, 10.5, 14], [0.73, 0.80, 0.83, 0.90], 55
 OFF_STARS, OFF_WEIGHTS, ACCENT_S = [9, 11], [4.0, 2.0], 0.03
 MAX_BEATS = 1536
+END_GAP_S, END_REDOS = 5.0, 3
 
 
 def snap(ticks):
@@ -522,6 +523,27 @@ def star_sampling(stars):
     return float(np.interp(stars, SAMPLE_STARS, TEMP)), float(np.interp(stars, SAMPLE_STARS, TOP_P))
 
 
+def end_gap(ticks, end, beat_times, offset):
+    """Seconds of music left after the last hit; end is the song's end in beats after offset."""
+    t = np.asarray(ticks)
+    if not len(t):
+        return float("inf")
+    last, stop = beat_to_sec(np.array([t.max() / TICKS, end], np.float64) + offset, beat_times)
+    return float(stop - last)
+
+
+def keep_to_end(tries, gap, redo):
+    """Drop rhythms that stop well before the music; if all do, redo, then take the latest-ending one."""
+    tries = list(tries)
+    for k in range(END_REDOS + 1):
+        good = [t for t in tries if gap(t) <= END_GAP_S]
+        if good:
+            return good
+        if k < END_REDOS:
+            tries += redo()
+    return [min(tries, key=gap)]
+
+
 def best_of(model, logmel, fps, beat_times, offset, n_beats, stars, tries=TRIES, level=None, cfg=None, temp=None,
             top_p=None, ratings=None, wanted=None, **kw):
     many = not np.isscalar(stars)
@@ -553,6 +575,10 @@ def best_of(model, logmel, fps, beat_times, offset, n_beats, stars, tries=TRIES,
     start, end = sec_to_beat(np.array([song_start(logmel, fps), song_end(logmel, fps)]), beat_times) - offset
     start, end = max(start, 0.0), min(end, n_beats)
     marks = accents(logmel, fps)
+    for j in range(m):
+        gens[j] = keep_to_end(gens[j], lambda t: end_gap(t, end, beat_times, offset), lambda: generate(
+            model, logmel, fps, beat_times, offset, n_beats, sl[j], n=min(TRIES_CHUNK, tries), level=lvl[j], cfg=cf[j],
+            temp=te[j], top_p=pp[j], ratings=rl[j], **kw))
 
     def score(t, want, off):
         thin, drop = drop_outs(t, logmel, fps, beat_times, offset, end=end, start=start)
