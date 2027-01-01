@@ -77,7 +77,11 @@ RHYTHM_AT_WANTED = False
 
 
 def pick_levels(stars, made):
-    near = lambda s, lv: abs(lv["est"] - s) + PICK_OFF * (1 - lv.get("on", 1.0)) if lv["est"] else 0.0
+    def near(s, lv):
+        if not len(lv["notes"]):
+            return float("inf")
+        return abs(lv["est"] - s) + PICK_OFF * (1 - lv.get("on", 1.0)) if lv["est"] else 0.0
+
     nearest = [min(m, key=lambda lv: near(s, lv)) for s, m in zip(stars, made)]
     if any(lv["est"] is None for m in made for lv in m):
         return nearest, True
@@ -696,6 +700,9 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
             if planned_model and rhythm_model is not None and not args.human_times:
                 more, asks = (list(x) for x in zip(*(more_hits(s, m, a, LIFT_CAP) for s, m, a in zip(stars, made, asks))))
         levels, in_order = pick_levels(stars, made)
+        empty = [lv["difficulty"] for lv in levels if not len(lv["notes"])]
+        if empty:
+            raise ValueError(f"no notes for {', '.join(empty)}: the song is too short or too quiet to chart")
         if not in_order:
             log("the difficulties' ratings don't rise with their stars on this song; try another seed")
         for s, lv, m in zip(stars, levels, made):
