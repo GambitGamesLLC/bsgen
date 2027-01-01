@@ -702,7 +702,7 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
         levels, in_order = pick_levels(stars, made)
         empty = [lv["difficulty"] for lv in levels if not len(lv["notes"])]
         if empty:
-            raise ValueError(f"no notes for {', '.join(empty)}: the song is too short or too quiet to chart")
+            raise ValueError(f"no notes for {', '.join(empty)} in a {dur:.0f} s song")
         if not in_order:
             log("the difficulties' ratings don't rise with their stars on this song; try another seed")
         for s, lv, m in zip(stars, levels, made):
